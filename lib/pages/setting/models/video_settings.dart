@@ -158,6 +158,20 @@ List<SettingsModel> get videoSettings => [
     onTap: _showBufferSecDialog,
   ),
   NormalModel(
+    title: '起播缓冲大小',
+    leading: const Icon(Icons.storage_outlined),
+    getSubtitle: () =>
+        '当前：${Pref.minBufferSize > 0 ? '${Pref.minBufferSize}MB' : '关闭'}。点播视频起播、拖动进度条或卡顿后，至少缓冲达到该大小才播放（每0.5s检测一次），设为0关闭',
+    onTap: _showMinBufferSizeDialog,
+  ),
+  NormalModel(
+    title: '起播缓冲时长',
+    leading: const Icon(Icons.av_timer),
+    getSubtitle: () =>
+        '当前：${Pref.minBufferSec > 0 ? '${Pref.minBufferSec}s' : '关闭'}。点播视频起播、拖动进度条或卡顿后，至少缓冲达到该时长才播放（此选项即mpv的--cache-pause-wait，并开启--cache-pause-initial），设为0关闭',
+    onTap: _showMinBufferSecDialog,
+  ),
+  NormalModel(
     title: '直播缓冲大小',
     leading: const Icon(Icons.storage_outlined),
     getSubtitle: () =>
@@ -581,6 +595,26 @@ void _showBufferSecDialog(BuildContext context, VoidCallback setState) =>
       key: SettingBoxKey.bufferSec,
       defVal: Pref.bufferSec,
       title: '缓冲时长',
+      suffix: 's',
+    );
+
+void _showMinBufferSizeDialog(BuildContext context, VoidCallback setState) =>
+    _showDecimalDialog(
+      context,
+      setState,
+      key: SettingBoxKey.minBufferSize,
+      defVal: Pref.minBufferSize,
+      title: '起播缓冲大小',
+      suffix: 'MB',
+    );
+
+void _showMinBufferSecDialog(BuildContext context, VoidCallback setState) =>
+    _showDecimalDialog(
+      context,
+      setState,
+      key: SettingBoxKey.minBufferSec,
+      defVal: Pref.minBufferSec,
+      title: '起播缓冲时长',
       suffix: 's',
     );
 

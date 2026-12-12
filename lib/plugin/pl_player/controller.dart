@@ -1,5 +1,5 @@
 import 'dart:async' show StreamSubscription, Timer;
-import 'dart:convert' show ascii, utf8;
+import 'dart:convert' show ascii, jsonDecode, utf8;
 import 'dart:io' show Platform;
 import 'dart:math' show max, min;
 import 'dart:ui' as ui;
@@ -887,8 +887,92 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     return player;
   }
 
-  late final buffer = Pref.initBuffer(_playbackSpeed.value);
-  late final liveBuffer = Pref.initLiveBuffer();
+  Timer? _minBufferTimer;
+  int _minBufferBytes = 0;
+  double _minBufferSec = 0.0;
+  String _holdCachePauseWaitSec = '1';
+  bool _minBufferSizeReleased = false;
+
+  void _cancelMinBufferTimer() {
+    _minBufferTimer?.cancel();
+    _minBufferTimer = null;
+  }
+
+  String _effectiveMinBufferSecStr() => _minBufferSec > 0
+      ? (_minBufferSec * playbackSpeed).toStringAsFixed(3)
+      : '0';
+
+  void _releaseMinBufferSizeWait(NativePlayer player) {
+    _cancelMinBufferTimer();
+    _minBufferSizeReleased = true;
+    player.setProperty('cache-pause-wait', _effectiveMinBufferSecStr());
+  }
+
+  void _resetMinBufferSizeWait() {
+    _cancelMinBufferTimer();
+    _minBufferSizeReleased = false;
+    if (!isLive && !isFileSource && _minBufferBytes > 0) {
+      _videoPlayerController?.setProperty(
+        'cache-pause-wait',
+        _holdCachePauseWaitSec,
+      );
+    }
+  }
+
+  void _onBufferingEnded() {
+    _cancelMinBufferTimer();
+    if (_minBufferSizeReleased) {
+      _minBufferSizeReleased = false;
+      if (!isLive && !isFileSource && _minBufferBytes > 0) {
+        _videoPlayerController?.setProperty(
+          'cache-pause-wait',
+          _holdCachePauseWaitSec,
+        );
+      }
+    }
+  }
+
+  void _checkMinBufferSize() {
+    final player = _videoPlayerController;
+    if (_playerCount == 0 ||
+        player == null ||
+        isLive ||
+        isFileSource ||
+        dataStatus.loading ||
+        _minBufferBytes <= 0 ||
+        _minBufferSizeReleased) {
+      _cancelMinBufferTimer();
+      return;
+    }
+    try {
+      final raw = player.getProperty('demuxer-cache-state');
+      if (raw.isEmpty) return;
+      final state = jsonDecode(raw);
+      if (state is! Map<String, dynamic>) return;
+      final fwBytes = (state['fw-bytes'] as num?)?.toInt() ?? 0;
+      if (fwBytes >= _minBufferBytes) {
+        _releaseMinBufferSizeWait(player);
+      }
+    } catch (_) {}
+  }
+
+  void _startMinBufferSizeCheck() {
+    if (isLive ||
+        isFileSource ||
+        dataStatus.loading ||
+        _minBufferBytes <= 0 ||
+        _minBufferSizeReleased ||
+        _minBufferTimer != null) {
+      return;
+    }
+    _checkMinBufferSize();
+    if (!_minBufferSizeReleased) {
+      _minBufferTimer = Timer.periodic(
+        const Duration(milliseconds: 500),
+        (_) => _checkMinBufferSize(),
+      );
+    }
+  }
 
   // 配置播放器
   Future<void> _createVideoController(
@@ -897,6 +981,8 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     Volume? volume,
     int? rotate,
   ) async {
+    _cancelMinBufferTimer();
+    _minBufferSizeReleased = false;
     isBuffering.value = false;
     _heartDuration = 0;
     danmakuController?.clear();
@@ -918,15 +1004,40 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       }
     }
 
-    final Map<String, String> extras = {
-      if (dataSource is FileSource)
-        'cache': 'no'
-      else if (isLive)
-        ...liveBuffer
-      else
-        ...buffer,
-      'video-rotate': ?rotate?.toString(),
-    };
+    final Map<String, String> extras;
+    if (dataSource is FileSource) {
+      _minBufferBytes = 0;
+      _minBufferSec = 0.0;
+      extras = {
+        'cache': 'no',
+        'cache-pause-initial': 'no',
+        'cache-pause-wait': '1',
+        'video-rotate': ?rotate?.toString(),
+      };
+    } else if (isLive) {
+      _minBufferBytes = 0;
+      _minBufferSec = 0.0;
+      extras = {
+        ...Pref.initLiveBuffer(),
+        'video-rotate': ?rotate?.toString(),
+      };
+    } else {
+      final minSizeMb = Pref.minBufferSize > 0 && Pref.bufferSize > 0
+          ? min(Pref.minBufferSize, Pref.bufferSize)
+          : 0.0;
+      _minBufferBytes = minSizeMb > 0 ? (minSizeMb * 0x100000).round() : 0;
+      _minBufferSec = Pref.minBufferSec;
+      _holdCachePauseWaitSec = Pref.holdCachePauseWaitSec(
+        _playbackSpeed.value,
+      ).toStringAsFixed(3);
+      extras = {
+        ...Pref.initBuffer(
+          playbackSpeed: _playbackSpeed.value,
+          enableMinSizeWait: true,
+        ),
+        'video-rotate': ?rotate?.toString(),
+      };
+    }
 
     String video = dataSource.videoSource;
     if (dataSource.audioSource case final audio? when (audio.isNotEmpty)) {
@@ -962,6 +1073,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       return null;
     }
     if (_videoPlayerController case final ctr? when (ctr.current.isNotEmpty)) {
+      _resetMinBufferSizeWait();
       var media = ctr.current.last;
       if (!isLive) media = media.copyWith(start: ctr.state.position);
       return ctr.open(media, play: true);
@@ -1101,6 +1213,11 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       }),
       stream.buffering.listen((bool buffering) {
         isBuffering.value = buffering;
+        if (buffering) {
+          _startMinBufferSizeCheck();
+        } else {
+          _onBufferingEnded();
+        }
         if (!playerStatus.isCompleted) {
           _stopWakeLockTimer();
           _updatePlaybackState();
@@ -1184,6 +1301,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     if (_playerCount == 0) return;
 
     _heartDuration = position.inSeconds;
+    _resetMinBufferSizeWait();
 
     danmakuController?.clear();
     try {
@@ -1201,7 +1319,17 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     if (speed == _videoPlayerController?.state.rate) return;
 
     await _videoPlayerController?.setRate(speed);
-    if (!isLive) _playbackSpeed.value = speed;
+    if (!isLive) {
+      _playbackSpeed.value = speed;
+      if (!isFileSource &&
+          _minBufferSec > 0 &&
+          (_minBufferBytes <= 0 || _minBufferSizeReleased)) {
+        _videoPlayerController?.setProperty(
+          'cache-pause-wait',
+          (_minBufferSec * speed).toStringAsFixed(3),
+        );
+      }
+    }
     _updatePlaybackState();
     if (danmakuController != null) {
       try {
@@ -1226,6 +1354,10 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     }
 
     await _videoPlayerController?.play();
+
+    if (isBuffering.value) {
+      _startMinBufferSizeCheck();
+    }
 
     audioSessionHandler?.setActive(true);
 
@@ -1372,6 +1504,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   // 双击播放、暂停
   Future<void> onDoubleTapCenter() async {
     if (!isLive && isCompleted) {
+      _resetMinBufferSizeWait();
       await videoPlayerController!.seek(Duration.zero);
       await videoPlayerController!.play();
     } else if (videoPlayerController!.state.playing) {
@@ -1669,6 +1802,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       IOSPipHelper.dispose();
     }
     _timer?.cancel();
+    _cancelMinBufferTimer();
     // _position.close();
     // _playerEventSubs?.cancel();
     // _sliderPosition.close();

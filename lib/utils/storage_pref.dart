@@ -846,6 +846,12 @@ abstract final class Pref {
   static double get bufferSec =>
       _setting.get(SettingBoxKey.bufferSec, defaultValue: 16.0);
 
+  static double get minBufferSize =>
+      _setting.get(SettingBoxKey.minBufferSize, defaultValue: 2.0);
+
+  static double get minBufferSec =>
+      _setting.get(SettingBoxKey.minBufferSec, defaultValue: 3.0);
+
   /// 直播流前向缓冲区大小（MB），0 表示跟随 [bufferSize] 的两倍
   static double get liveBufferSize =>
       _setting.get(SettingBoxKey.liveBufferSize, defaultValue: 0.0);
@@ -854,15 +860,39 @@ abstract final class Pref {
   static double get liveBufferSec =>
       _setting.get(SettingBoxKey.liveBufferSec, defaultValue: 0.0);
 
-  static Map<String, String> initBuffer([double playbackSpeed = 1.0]) {
+  static double holdCachePauseWaitSec([double playbackSpeed = 1.0]) =>
+      Pref.bufferSec * playbackSpeed + 3600.0;
+
+  static Map<String, String> initBuffer({
+    double playbackSpeed = 1.0,
+    bool enableMinSizeWait = false,
+  }) {
     final bufSec = Pref.bufferSec * playbackSpeed;
     final bufSiz = (Pref.bufferSize * 0x100000).toStringAsFixed(0);
+    final minSize =
+        enableMinSizeWait && Pref.minBufferSize > 0 && Pref.bufferSize > 0
+        ? (Pref.minBufferSize < Pref.bufferSize
+              ? Pref.minBufferSize
+              : Pref.bufferSize)
+        : 0.0;
+    final minSec = Pref.minBufferSec;
+    final hasMin = minSize > 0 || minSec > 0;
+    final String pauseWait;
+    if (minSize > 0) {
+      pauseWait = holdCachePauseWaitSec(playbackSpeed).toStringAsFixed(3);
+    } else if (minSec > 0) {
+      pauseWait = (minSec * playbackSpeed).toStringAsFixed(3);
+    } else {
+      pauseWait = '1';
+    }
     return {
       'cache': 'yes',
       'cache-secs': bufSec.toStringAsFixed(3),
-      'demuxer-hysteresis-secs': (bufSec / 1.5).toStringAsFixed(3),
+      'demuxer-hysteresis-secs': (bufSec * 0.75).toStringAsFixed(3),
       'demuxer-max-bytes': bufSiz,
       'demuxer-max-back-bytes': bufSiz,
+      'cache-pause-initial': hasMin ? 'yes' : 'no',
+      'cache-pause-wait': pauseWait,
     };
   }
 
@@ -873,11 +903,13 @@ abstract final class Pref {
       'cache': 'yes',
       'demuxer-max-bytes': (effectiveSizeMb * 0x100000).toStringAsFixed(0),
       'demuxer-max-back-bytes': '0',
+      'cache-pause-initial': 'no',
+      'cache-pause-wait': '1',
     };
     final sec = Pref.liveBufferSec;
     if (sec > 0) {
       buffer['cache-secs'] = sec.toStringAsFixed(3);
-      buffer['demuxer-hysteresis-secs'] = (sec / 1.5).toStringAsFixed(3);
+      buffer['demuxer-hysteresis-secs'] = (sec * 0.75).toStringAsFixed(3);
     }
     return buffer;
   }
