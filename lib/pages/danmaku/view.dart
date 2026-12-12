@@ -115,6 +115,7 @@ class _PlDanmakuState extends State<PlDanmaku> {
         .getCurrentDanmaku(currentPosition);
     if (currentDanmakuList != null) {
       final blockColorful = DanmakuOptions.blockColorful;
+      final blockVipColorful = DanmakuOptions.blockVipColorful;
       final danmakuWeight = DanmakuOptions.danmakuWeight;
       for (DanmakuElem e in currentDanmakuList) {
         if (e.weight < danmakuWeight) continue;
@@ -134,16 +135,18 @@ class _PlDanmakuState extends State<PlDanmaku> {
             );
           } catch (_) {}
         } else {
+          final isVipColorful = e.colorful == DmColorfulType.VipGradualColor;
+          if (isVipColorful) {
+            if (blockVipColorful) continue;
+          } else if (blockColorful && DmUtils.isColorDanmaku(e.color)) {
+            continue;
+          }
           _controller!.addDanmaku(
             DanmakuContentItem(
               e.content,
-              color: blockColorful
-                  ? Colors.white
-                  : DmUtils.decimalToColor(e.color),
+              color: DmUtils.decimalToColor(e.color),
               type: DmUtils.getPosition(e.mode),
-              isColorful:
-                  playerController.showVipDanmaku &&
-                  e.colorful == DmColorfulType.VipGradualColor,
+              isColorful: playerController.showVipDanmaku && isVipColorful,
               count: e.count > 1 ? e.count : null,
               selfSend: e.isSelf,
               extra: VideoDanmaku(

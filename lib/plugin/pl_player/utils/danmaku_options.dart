@@ -7,6 +7,7 @@ import 'package:canvas_danmaku/canvas_danmaku.dart';
 abstract final class DanmakuOptions {
   static final Set<int> blockTypes = Pref.danmakuBlockType;
   static bool blockColorful = blockTypes.contains(6);
+  static bool blockVipColorful = blockTypes.contains(8);
 
   static int danmakuWeight = Pref.danmakuWeight;
   static double danmakuFontScaleFS = Pref.danmakuFontScaleFS;

@@ -57,6 +57,7 @@ mixin HeaderMixin<T extends StatefulWidget> on State<T> {
       (value: 5, label: '顶部'),
       (value: 4, label: '底部'),
       (value: 6, label: '彩色'),
+      (value: 8, label: '渐变彩色'),
       (value: 7, label: '高级'),
     ];
 
@@ -155,7 +156,38 @@ mixin HeaderMixin<T extends StatefulWidget> on State<T> {
           } else {
             DanmakuOptions.blockTypes.add(blockType);
           }
-          DanmakuOptions.blockColorful = DanmakuOptions.blockTypes.contains(6);
+          if (blockType == 6) {
+            DanmakuOptions.blockColorful = !blocked;
+          } else if (blockType == 8) {
+            DanmakuOptions.blockVipColorful = !blocked;
+          }
+          if (!blocked &&
+              (blockType == 6 || blockType == 8) &&
+              danmakuController != null) {
+            final isVip = blockType == 8;
+            for (final track in danmakuController.scrollDanmaku) {
+              track.removeWhere(
+                (item) => item.needRemove(
+                  isVip
+                      ? item.content.isColorful
+                      : !item.content.isColorful &&
+                            item.content.color != Colors.white,
+                ),
+              );
+            }
+            final staticDanmaku = danmakuController.staticDanmaku;
+            for (int i = 0; i < staticDanmaku.length; i++) {
+              final item = staticDanmaku[i];
+              if (item != null &&
+                  (isVip
+                      ? item.content.isColorful
+                      : !item.content.isColorful &&
+                            item.content.color != Colors.white)) {
+                item.dispose();
+                staticDanmaku[i] = null;
+              }
+            }
+          }
           setState(() {});
           setOptions();
         }

@@ -7,6 +7,9 @@ abstract final class DmUtils {
   static Color decimalToColor(int decimalColor) =>
       Color(decimalColor | 0xFF000000);
 
+  static bool isColorDanmaku(int decimalColor) =>
+      (decimalColor & 0xFFFFFF) != 0xFFFFFF;
+
   static DanmakuItemType getPosition(int mode) => switch (mode) {
     4 => DanmakuItemType.bottom,
     5 => DanmakuItemType.top,

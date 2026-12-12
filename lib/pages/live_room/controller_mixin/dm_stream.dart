@@ -116,6 +116,7 @@ mixin _LiveDMStreamMixin
               name: extra['reply_uname'],
             );
           }
+          final int dmColor = extra['color'] ?? 0xFFFFFF;
           addDm(
             DanmakuMsg(
               name: name,
@@ -130,16 +131,16 @@ mixin _LiveDMStreamMixin
                   ? UinfoMedal.lightMedal(user['medal'])
                   : null,
             ),
-            DanmakuContentItem(
-              msg,
-              color: DanmakuOptions.blockColorful
-                  ? Colors.white
-                  : DmUtils.decimalToColor(extra['color']),
-              type: DmUtils.getPosition(extra['mode']),
-              // extra['send_from_me'] is invalid
-              selfSend: isMainLogin && uid == mid,
-              extra: liveExtra,
-            ),
+            DanmakuOptions.blockColorful && DmUtils.isColorDanmaku(dmColor)
+                ? null
+                : DanmakuContentItem(
+                    msg,
+                    color: DmUtils.decimalToColor(dmColor),
+                    type: DmUtils.getPosition(extra['mode']),
+                    // extra['send_from_me'] is invalid
+                    selfSend: isMainLogin && uid == mid,
+                    extra: liveExtra,
+                  ),
           );
           break;
         case 'SUPER_CHAT_MESSAGE' when showSuperChat:
